@@ -2,7 +2,7 @@
 
 **See where subscription state drifted. Don’t let a reconciliation script “fix” it.**
 
-PayDrift is a read-only CLI that compares subscription records from **Stripe** or **iyzico** with explicitly mapped rows in PostgreSQL. It produces a compact audit report and suggestions for human review; it never changes either system, and it refuses to run with credentials that could.
+PayDrift is a read-only CLI that compares subscription records from **Stripe** or **iyzico** with explicitly mapped rows in PostgreSQL. It produces a compact audit report and suggestions for human review; it never changes either system. It refuses Stripe secret keys and database roles that can write, and expects a Stripe restricted key with read-only Subscriptions access.
 
 > Early alpha. Run first against synthetic data, a Stripe test-mode account or an iyzico sandbox account. Review the status mapping and database columns before connecting production systems.
 
@@ -70,7 +70,7 @@ provider:
   api_key_env: STRIPE_RESTRICTED_KEY
 ```
 
-PayDrift only accepts a Stripe **restricted key** (`rk_test_...` or `rk_live_...`) whose prefix matches `provider.mode`. It refuses secret keys (`sk_...`), because they can write. In the Stripe Dashboard, create a restricted key under Developers → API keys, give it **Read** access to **Subscriptions** and leave every other permission at **None**. Stripe has no API that reports a restricted key's permissions, so this last part is on you. The adapter lists `GET /v1/subscriptions?status=all` page by page and keeps only `id`, `status` and the customer id.
+PayDrift only accepts a Stripe **restricted key** (`rk_test_...` or `rk_live_...`) whose prefix matches `provider.mode`. It refuses secret keys (`sk_...`), because they can write. In the Stripe Dashboard, create a restricted key under Developers → API keys, give it **Read** access to **Subscriptions** and leave every other permission at **None**. Stripe has no API that reports a restricted key's permissions, so this last part is on you. The adapter lists `GET /v1/subscriptions?status=all` page by page and keeps only `id`, `status` and the customer id. Stripe leaves subscriptions attached to a test clock out of this list, so PayDrift does not see them; scoped audits for test clocks are planned.
 
 ### iyzico
 
@@ -106,11 +106,13 @@ Set the environment variables in your shell, then run:
 paydrift audit --config ./paydrift.yaml
 ```
 
-For iyzico, PayDrift uses the official production or sandbox host selected by `provider.environment`. The Iyzico adapter signs paginated `GET /v2/subscription/subscriptions` requests. ### PostgreSQL
+For iyzico, PayDrift uses the official production or sandbox host selected by `provider.environment`. The Iyzico adapter signs paginated `GET /v2/subscription/subscriptions` requests.
+
+### PostgreSQL
 
 The PostgreSQL adapter selects only the configured columns in a transaction explicitly marked `READ ONLY`; identifiers are validated and quoted before the query is built.
 
-Before it reads anything, PayDrift checks the connected role's own privileges and stops with exit code `2` if the role is a superuser, or can `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE` the mapped table or any other table in the mapped schema. A role that passes looks like this:
+Before it reads anything, PayDrift checks the connected role's own privileges and stops with exit code `2` if the role is a superuser, or can `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE` the mapped table or any other table in the mapped schema (foreign tables included). Column-level `INSERT` or `UPDATE` grants count as write access too. A role that passes looks like this:
 
 ```sql
 CREATE ROLE paydrift_reader LOGIN PASSWORD '...';
@@ -123,7 +125,7 @@ The iyzico integration follows iyzico’s [subscription search documentation](ht
 ## Safety boundaries
 
 - No `INSERT`, `UPDATE`, `DELETE`, or repair command exists.
-- PayDrift refuses to run when a credential could write: a Stripe secret key, or a database role with write privileges in the mapped schema.
+- PayDrift refuses a Stripe secret or publishable key and a database role with write privileges in the mapped schema. For a Stripe restricted key it checks the key type and mode only; keeping that key to read-only Subscriptions access is up to you.
 - Provider access is list-only (`GET`) against official API hosts; the clients do not follow redirects.
 - No credentials belong in YAML, command-line arguments, fixtures, or reports. Set them in the named environment variables.
 - Production mode is never inferred: it must be named explicitly in YAML (`mode: live` for Stripe, `environment: production` for iyzico).

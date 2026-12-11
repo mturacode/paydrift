@@ -23,19 +23,31 @@ class WritePrivilegeError(DatabaseError):
 
 
 # Run inside the READ ONLY transaction before any data is read. It asks the
-# server about the connected role's own privileges; it never writes.
+# server about the connected role's own privileges; it never writes. Built-ins
+# are qualified with pg_catalog so a same-named function earlier on the
+# search_path cannot answer instead. Column-level INSERT/UPDATE grants count as
+# write access, and foreign tables count as tables.
 PRIVILEGE_QUERY = """\
 SELECT
   r.rolsuper AS is_superuser,
-  has_table_privilege(current_user, %(qualified_table)s, 'INSERT,UPDATE,DELETE,TRUNCATE')
-    AS can_write_table,
   (
-    SELECT count(*)
+    pg_catalog.has_table_privilege(
+      current_user, %(qualified_table)s, 'INSERT,UPDATE,DELETE,TRUNCATE'
+    )
+    OR pg_catalog.has_any_column_privilege(
+      current_user, %(qualified_table)s, 'INSERT,UPDATE'
+    )
+  ) AS can_write_table,
+  (
+    SELECT pg_catalog.count(*)
     FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = %(schema)s
-      AND c.relkind IN ('r', 'p')
-      AND has_table_privilege(current_user, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
+      AND c.relkind IN ('r', 'p', 'f')
+      AND (
+        pg_catalog.has_table_privilege(current_user, c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
+        OR pg_catalog.has_any_column_privilege(current_user, c.oid, 'INSERT,UPDATE')
+      )
   ) AS writable_tables_in_schema
 FROM pg_catalog.pg_roles r
 WHERE r.rolname = current_user"""
@@ -79,7 +91,7 @@ def write_privilege_problems(row: object) -> list[str]:
     if is_superuser:
         problems.append("the role is a superuser")
     if can_write_table:
-        problems.append("the role can INSERT, UPDATE, DELETE or TRUNCATE the mapped table")
+        problems.append("the role can write to the mapped table or some of its columns")
     try:
         writable_count = int(writable_tables or 0)
     except (TypeError, ValueError):

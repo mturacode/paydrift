@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -152,7 +153,7 @@ def test_write_privilege_problems_lists_every_reason():
     assert write_privilege_problems(READ_ONLY_ROLE) == []
     assert write_privilege_problems((True, True, 4)) == [
         "the role is a superuser",
-        "the role can INSERT, UPDATE, DELETE or TRUNCATE the mapped table",
+        "the role can write to the mapped table or some of its columns",
         "the role can write to 4 table(s) in the mapped schema",
     ]
 
@@ -174,6 +175,20 @@ def test_privilege_query_is_read_only_and_binds_identifiers_as_values():
         "qualified_table": '"billing"."subscriptions"',
         "schema": "billing",
     }
+
+
+def test_privilege_query_covers_column_grants_foreign_tables_and_search_path():
+    # A role with only UPDATE(status) has no table-level write privilege, so
+    # the check must also ask about column-level INSERT/UPDATE grants.
+    assert PRIVILEGE_QUERY.count("pg_catalog.has_any_column_privilege(") == 2
+    assert "'INSERT,UPDATE'" in PRIVILEGE_QUERY
+    assert "c.relkind IN ('r', 'p', 'f')" in PRIVILEGE_QUERY
+    assert "pg_catalog.count(*)" in PRIVILEGE_QUERY
+    unqualified = re.findall(
+        r"(?<!pg_catalog\.)\b(has_table_privilege|has_any_column_privilege|count)\(",
+        PRIVILEGE_QUERY,
+    )
+    assert unqualified == []
 
 
 def test_fetch_requires_dsn_environment_variable_without_echoing_dsn(monkeypatch):
