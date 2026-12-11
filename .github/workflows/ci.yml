@@ -48,3 +48,22 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 1
+
+  compose-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Demo finds drift in a real PostgreSQL database (exit 1)
+        run: |
+          export PAYDRIFT_UID="$(id -u)" PAYDRIFT_GID="$(id -g)"
+          set +e
+          docker compose -f demo/docker-compose.yml up --build --exit-code-from paydrift
+          status=$?
+          set -e
+          docker compose -f demo/docker-compose.yml down -v
+          test "$status" -eq 1
+      - name: Demo wrote its reports
+        run: |
+          test -s demo/out/report.html
+          python3 -c "import json; r = json.load(open('demo/out/report.json')); assert r['source'] == 'mixed', r['source']; assert len(r['findings']) == 7, len(r['findings'])"
+          grep -q '^paydrift_last_run_success 1' demo/out/paydrift.prom

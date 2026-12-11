@@ -1,0 +1,47 @@
+# PayDrift demo: a seeded PostgreSQL database with drift, audited read-only.
+#   PAYDRIFT_UID=$(id -u) PAYDRIFT_GID=$(id -g) \
+#     docker compose -f demo/docker-compose.yml up --build --exit-code-from paydrift
+# Reports land in demo/out/. All data and passwords here are synthetic.
+name: paydrift-demo
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: paydrift_demo
+      POSTGRES_USER: demo_owner
+      POSTGRES_PASSWORD: owner-demo-only
+    volumes:
+      - ./seed.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo_owner -d paydrift_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  paydrift:
+    build:
+      context: ..
+    # Run as your own user so the reports in demo/out/ belong to you.
+    user: "${PAYDRIFT_UID:-10001}:${PAYDRIFT_GID:-10001}"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PAYDRIFT_DATABASE_URL: postgresql://paydrift_reader:paydrift-demo-only@db:5432/paydrift_demo
+    volumes:
+      - ./paydrift.yaml:/config/paydrift.yaml:ro
+      - ../examples/stripe-subscriptions.json:/config/stripe-export.json:ro
+      - ./out:/data
+    command:
+      - audit
+      - --config
+      - /config/paydrift.yaml
+      - --provider-json
+      - /config/stripe-export.json
+      - --html-out
+      - /data/report.html
+      - --json-out
+      - /data/report.json
+      - --metrics-out
+      - /data/paydrift.prom

@@ -1,0 +1,34 @@
+# PayDrift demo configuration: the Stripe example export compared with the
+# seeded PostgreSQL table in demo/seed.sql.
+provider:
+  type: stripe
+  mode: test
+  api_key_env: STRIPE_RESTRICTED_KEY   # not used: the demo reads a provider export
+
+database:
+  dsn_env: PAYDRIFT_DATABASE_URL
+  schema: public
+  table: subscriptions
+  columns:
+    reference: stripe_subscription_id
+    status: status
+    customer_reference: stripe_customer_id
+    plan: plan
+
+status_map:
+  active: active
+  trialing: trialing
+  past_due: past_due
+  unpaid: unpaid
+  paused: paused
+  incomplete: incomplete
+  incomplete_expired: expired
+  canceled: canceled
+
+plans:
+  price_pro_monthly:
+    local: pro
+  price_basic_monthly:
+    local: basic
+  price_team_yearly:
+    local: team

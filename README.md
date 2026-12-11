@@ -85,6 +85,17 @@ Review items (nothing was changed; fixes are suggestions only):
   Suggested fix: Check which plan the customer chose; update the app row or change the plan in Stripe.
 ```
 
+## Demo with a real database
+
+[`demo/`](demo/README.md) starts PostgreSQL 16 with seeded drift and a `SELECT`-only role, then runs PayDrift against it in Docker. No Stripe account is needed: the provider side comes from the Stripe example export.
+
+```bash
+PAYDRIFT_UID=$(id -u) PAYDRIFT_GID=$(id -g) \
+  docker compose -f demo/docker-compose.yml up --build --exit-code-from paydrift
+```
+
+It writes `report.html`, `report.json` and `paydrift.prom` to `demo/out/` and exits with code `1`.
+
 ## Connect read-only sources
 
 Copy `examples/paydrift.stripe.example.yaml` (Stripe) or `examples/paydrift.example.yaml` (iyzico) and edit its explicit schema mapping. The only secret references in YAML are environment-variable names.
@@ -133,6 +144,8 @@ Set the environment variables in your shell, then run:
 ```bash
 paydrift audit --config ./paydrift.yaml
 ```
+
+To try your real database before you create a provider key, give only the provider side as a file: `paydrift audit --config ./paydrift.yaml --provider-json export.json`. PayDrift then reads PostgreSQL as usual, with the same privilege check, and marks the report's `source` as `mixed`. `--local-json` always needs `--provider-json` next to it.
 
 For iyzico, PayDrift uses the official production or sandbox host selected by `provider.environment`. The Iyzico adapter signs paginated `GET /v2/subscription/subscriptions` requests.
 

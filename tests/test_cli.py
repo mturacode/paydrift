@@ -81,22 +81,51 @@ def test_cli_skips_customer_reference_comparison_when_column_is_not_mapped(tmp_p
     assert "customer_reference_mismatch" not in {item["code"] for item in report["findings"]}
 
 
-def test_cli_requires_fixture_sources_as_a_pair(capsys):
+def test_cli_refuses_local_fixture_without_provider_fixture(capsys):
     exit_code = main(
         [
             "audit",
             "--config",
             str(ROOT / "examples" / "paydrift.example.yaml"),
-            "--provider-json",
-            str(ROOT / "examples" / "iyzico-subscriptions.json"),
+            "--local-json",
+            str(ROOT / "examples" / "local-subscriptions.json"),
         ]
     )
 
     captured = capsys.readouterr()
 
     assert exit_code == 2
-    assert "must be provided together" in captured.err
+    assert "--local-json needs --provider-json" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_provider_fixture_alone_is_compared_with_postgresql(monkeypatch, capsys):
+    from paydrift import cli
+    from paydrift.domain import LocalSubscription
+
+    monkeypatch.setattr(
+        cli,
+        "fetch_local_subscriptions",
+        lambda _config: [LocalSubscription("sub_match", "active", "cus_match", "pro")],
+    )
+
+    exit_code = main(
+        [
+            "audit",
+            "--config",
+            str(ROOT / "examples" / "paydrift.stripe.example.yaml"),
+            "--provider-json",
+            str(ROOT / "examples" / "stripe-subscriptions.json"),
+            "--format",
+            "json",
+        ]
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert report["source"] == "mixed"
+    assert report["local_count"] == 1
+    assert {item["code"] for item in report["findings"]} == {"missing_in_local"}
 
 
 def stripe_audit_args(*extra: str) -> list[str]:
