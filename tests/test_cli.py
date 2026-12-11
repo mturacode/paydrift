@@ -71,9 +71,7 @@ def test_cli_skips_customer_reference_comparison_when_column_is_not_mapped(tmp_p
 
     assert exit_code == 1
     assert report["finding_count"] == 3
-    assert "customer_reference_mismatch" not in {
-        item["code"] for item in report["findings"]
-    }
+    assert "customer_reference_mismatch" not in {item["code"] for item in report["findings"]}
 
 
 def test_cli_requires_fixture_sources_as_a_pair(capsys):

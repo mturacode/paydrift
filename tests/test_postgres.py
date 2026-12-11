@@ -68,9 +68,10 @@ def test_fetch_uses_read_only_transaction_and_returns_mapped_rows(monkeypatch):
             events.append(statement)
             return Cursor()
 
-    def fake_connect(dsn, *, autocommit):
+    def fake_connect(dsn, *, autocommit, connect_timeout):
         assert dsn == "postgresql://offline-test"
         assert autocommit is True
+        assert connect_timeout == 10
         return FakeConnection()
 
     monkeypatch.setattr(

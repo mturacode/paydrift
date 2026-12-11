@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 from types import SimpleNamespace
 
@@ -9,7 +11,6 @@ import pytest
 
 import paydrift.iyzico as iyzico
 from paydrift.iyzico import IyzicoClient, ProviderError, build_authorization
-
 
 EXPECTED_AUTHORIZATION = (
     "IYZWSv2 "
@@ -85,15 +86,23 @@ def test_list_subscriptions_signs_path_and_discards_contact_fields(monkeypatch):
     assert [item.reference for item in subscriptions] == ["sub-1", "sub-2"]
     assert subscriptions[0].customer_reference == "customer-1"
     assert len(calls) == 2
-    for request in calls:
+    for page, request in enumerate(calls, start=1):
         assert request.method == "GET"
         assert request.url.path == "/v2/subscription/subscriptions"
+        assert dict(request.url.params) == {"page": str(page), "count": "20"}
         assert request.headers["x-iyzi-rnd"] == "fixed-random"
         assert request.headers["Authorization"].startswith("IYZWSv2 ")
         assert "customerEmail" not in repr(subscriptions[0])
         decoded = base64.b64decode(request.headers["Authorization"].split(" ", 1)[1]).decode()
-        assert "apiKey:test-api-key" in decoded
-        assert "fixed-random/v2/subscription/subscriptions" in decoded
+        fields = dict(part.split(":", 1) for part in decoded.split("&"))
+        expected_signature = hmac.new(
+            b"test-secret",
+            b"fixed-random/v2/subscription/subscriptions",
+            hashlib.sha256,
+        ).hexdigest()
+        assert fields["apiKey"] == "test-api-key"
+        assert fields["randomKey"] == "fixed-random"
+        assert fields["signature"] == expected_signature
 
 
 def test_provider_error_does_not_expose_response_body_or_customer_data():

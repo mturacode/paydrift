@@ -6,7 +6,6 @@ import pytest
 
 from paydrift.config import ConfigurationError, load_config
 
-
 VALID_CONFIG = textwrap.dedent(
     """\
     provider:
