@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "reference": "sub-match",
+      "status": "active",
+      "customer_reference": "customer-match"
+    },
+    {
+      "reference": "sub-state-drift",
+      "status": "past_due",
+      "customer_reference": "customer-state"
+    },
+    {
+      "reference": "sub-customer-drift",
+      "status": "active",
+      "customer_reference": "customer-local"
+    },
+    {
+      "reference": "sub-local-only",
+      "status": "canceled",
+      "customer_reference": "customer-local-only"
+    }
+  ]
+}

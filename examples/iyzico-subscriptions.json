@@ -1,0 +1,30 @@
+{
+  "status": "success",
+  "data": {
+    "pageCount": 1,
+    "items": [
+      {
+        "referenceCode": "sub-match",
+        "subscriptionStatus": "ACTIVE",
+        "customerReferenceCode": "customer-match",
+        "customerEmail": "private@example.invalid",
+        "customerGsmNumber": "+905550000001"
+      },
+      {
+        "referenceCode": "sub-state-drift",
+        "subscriptionStatus": "ACTIVE",
+        "customerReferenceCode": "customer-state"
+      },
+      {
+        "referenceCode": "sub-provider-only",
+        "subscriptionStatus": "UNPAID",
+        "customerReferenceCode": "customer-provider-only"
+      },
+      {
+        "referenceCode": "sub-customer-drift",
+        "subscriptionStatus": "ACTIVE",
+        "customerReferenceCode": "customer-provider"
+      }
+    ]
+  }
+}

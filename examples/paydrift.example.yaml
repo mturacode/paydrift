@@ -1,0 +1,21 @@
+provider:
+  environment: sandbox
+  api_key_env: IYZICO_API_KEY
+  secret_key_env: IYZICO_SECRET_KEY
+
+database:
+  dsn_env: PAYDRIFT_DATABASE_URL
+  schema: public
+  table: subscriptions
+  columns:
+    reference: iyzico_subscription_reference
+    status: status
+    customer_reference: iyzico_customer_reference
+
+status_map:
+  ACTIVE: active
+  PENDING: pending
+  UNPAID: past_due
+  UPGRADED: upgraded
+  CANCELED: canceled
+  EXPIRED: expired
