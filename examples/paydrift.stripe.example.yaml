@@ -39,3 +39,11 @@ plans:
     local: basic
   price_team_yearly:
     local: team
+
+# Optional: alerts for `paydrift audit --send-alerts`. Only environment-variable
+# names go here, never the webhook URL or token itself.
+# alerts:
+#   min_severity: high
+#   channels:
+#     - type: slack
+#       webhook_url_env: PAYDRIFT_SLACK_WEBHOOK

@@ -216,6 +216,106 @@ def test_verify_reports_a_missing_record_file_as_an_error(tmp_path, capsys):
     assert "not found" in capsys.readouterr().err
 
 
+def test_html_and_metrics_outputs_are_written(tmp_path, capsys):
+    html = tmp_path / "report.html"
+    prom = tmp_path / "paydrift.prom"
+
+    exit_code = main(stripe_audit_args("--html-out", str(html), "--metrics-out", str(prom)))
+
+    capsys.readouterr()
+    assert exit_code == 1
+    assert "PayDrift audit: stripe (test)" in html.read_text(encoding="utf-8")
+    metrics_text = prom.read_text(encoding="utf-8")
+    assert "paydrift_last_run_success 1" in metrics_text
+    assert 'currency="USD"} 56.00' in metrics_text
+
+
+def test_fail_on_high_ignores_lower_findings(tmp_path, capsys):
+    local = json.loads((ROOT / "examples" / "local-stripe-subscriptions.json").read_text())
+    provider = json.loads((ROOT / "examples" / "stripe-subscriptions.json").read_text())
+    keep = {"sub_match", "sub_plan_mismatch", "sub_customer_drift"}
+    provider["data"] = [item for item in provider["data"] if item["id"] in keep]
+    local["items"] = [item for item in local["items"] if item["reference"] in keep]
+    provider_path = tmp_path / "provider.json"
+    local_path = tmp_path / "local.json"
+    provider_path.write_text(json.dumps(provider), encoding="utf-8")
+    local_path.write_text(json.dumps(local), encoding="utf-8")
+    args = [
+        "audit",
+        "--config",
+        str(ROOT / "examples" / "paydrift.stripe.example.yaml"),
+        "--provider-json",
+        str(provider_path),
+        "--local-json",
+        str(local_path),
+    ]
+
+    assert main(args) == 1
+    assert main([*args, "--fail-on", "high"]) == 0
+    capsys.readouterr()
+
+
+def _config_with_alerts(tmp_path) -> Path:
+    text = (ROOT / "examples" / "paydrift.stripe.example.yaml").read_text(encoding="utf-8")
+    text += (
+        "alerts:\n  min_severity: high\n  channels:\n"
+        "    - type: slack\n      webhook_url_env: PAYDRIFT_TEST_UNSET_SLACK_URL\n"
+    )
+    path = tmp_path / "alerts.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_dry_run_alerts_sends_nothing_and_names_missing_variables(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("PAYDRIFT_TEST_UNSET_SLACK_URL", raising=False)
+    config = _config_with_alerts(tmp_path)
+    args = stripe_audit_args("--dry-run-alerts")
+    args[2] = str(config)
+
+    exit_code = main(args)
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert "alert via slack: would fail: not set: PAYDRIFT_TEST_UNSET_SLACK_URL" in err
+
+
+def test_failed_alert_delivery_exits_3(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("PAYDRIFT_TEST_UNSET_SLACK_URL", raising=False)
+    config = _config_with_alerts(tmp_path)
+    args = stripe_audit_args("--send-alerts")
+    args[2] = str(config)
+
+    exit_code = main(args)
+
+    assert exit_code == 3
+    assert "alert via slack: environment variable" in capsys.readouterr().err
+
+
+def test_send_alerts_without_an_alerts_section_is_an_error(capsys):
+    assert main(stripe_audit_args("--send-alerts")) == 2
+    assert "alerts:" in capsys.readouterr().err
+
+
+def test_failed_run_still_writes_failure_metrics(tmp_path, capsys):
+    prom = tmp_path / "paydrift.prom"
+    exit_code = main(
+        [
+            "audit",
+            "--config",
+            str(tmp_path / "missing.yaml"),
+            "--provider-json",
+            "x.json",
+            "--local-json",
+            "y.json",
+            "--metrics-out",
+            str(prom),
+        ]
+    )
+    capsys.readouterr()
+    assert exit_code == 2
+    assert "paydrift_last_run_success 0" in prom.read_text(encoding="utf-8")
+
+
 def test_live_stripe_audit_refuses_secret_key_with_exit_code_2(monkeypatch, capsys):
     monkeypatch.setenv("STRIPE_RESTRICTED_KEY", "sk_test_" + "x" * 24)
     monkeypatch.setenv("PAYDRIFT_DATABASE_URL", "postgresql://never-used")
