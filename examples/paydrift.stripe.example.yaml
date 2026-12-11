@@ -1,0 +1,23 @@
+provider:
+  type: stripe
+  mode: test                    # choose live only deliberately; must match the key prefix
+  api_key_env: STRIPE_RESTRICTED_KEY
+
+database:
+  dsn_env: PAYDRIFT_DATABASE_URL
+  schema: public
+  table: subscriptions
+  columns:
+    reference: stripe_subscription_id
+    status: status
+    customer_reference: stripe_customer_id
+
+status_map:
+  active: active
+  trialing: trialing
+  past_due: past_due
+  unpaid: unpaid
+  paused: paused
+  incomplete: incomplete
+  incomplete_expired: expired
+  canceled: canceled

@@ -9,7 +9,8 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from paydrift.config import AppConfig, ConfigurationError, load_config
+from paydrift import stripe
+from paydrift.config import AppConfig, ConfigurationError, StripeProviderConfig, load_config
 from paydrift.domain import AuditResult, LocalSubscription, ProviderSubscription
 from paydrift.iyzico import IyzicoClient, ProviderError, parse_subscription_response
 from paydrift.postgres import DatabaseError, fetch_local_subscriptions
@@ -31,8 +32,14 @@ def _read_json(path: str) -> object:
         ) from None
 
 
-def _load_provider_fixture(path: str) -> list[ProviderSubscription]:
-    subscriptions, page_count = parse_subscription_response(_read_json(path))
+def _load_provider_fixture(path: str, config: AppConfig) -> list[ProviderSubscription]:
+    payload = _read_json(path)
+    if isinstance(config.provider, StripeProviderConfig):
+        subscriptions, has_more = stripe.parse_subscription_list(payload)
+        if has_more:
+            raise InputError("An offline provider fixture must contain exactly one page.")
+        return subscriptions
+    subscriptions, page_count = parse_subscription_response(payload)
     if page_count not in {0, 1}:
         raise InputError("An offline provider fixture must contain exactly one page.")
     return subscriptions
@@ -65,7 +72,21 @@ def _load_local_fixture(path: str) -> list[LocalSubscription]:
     return subscriptions
 
 
+def _live_stripe_subscriptions(provider: StripeProviderConfig) -> list[ProviderSubscription]:
+    api_key = os.environ.get(provider.api_key_env)
+    if not api_key:
+        raise stripe.ProviderError(
+            f"Required environment variable {provider.api_key_env} is not set."
+        )
+    return stripe.StripeClient(api_key=api_key, mode=provider.mode).list_subscriptions()
+
+
 def _live_sources(config: AppConfig) -> tuple[list[ProviderSubscription], list[LocalSubscription]]:
+    if isinstance(config.provider, StripeProviderConfig):
+        provider = _live_stripe_subscriptions(config.provider)
+        local = fetch_local_subscriptions(config.database)
+        return provider, local
+
     api_key = os.environ.get(config.provider.api_key_env)
     secret_key = os.environ.get(config.provider.secret_key_env)
     if not api_key:
@@ -118,12 +139,14 @@ def _format_text(result: AuditResult) -> str:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="paydrift",
-        description="Read-only iyzico and PostgreSQL subscription-state reconciliation.",
+        description="Read-only Stripe/iyzico and PostgreSQL subscription-state reconciliation.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     audit = commands.add_parser("audit", help="compare provider and local subscription state")
     audit.add_argument("--config", required=True, help="YAML configuration file")
-    audit.add_argument("--provider-json", help="offline Iyzico response fixture")
+    audit.add_argument(
+        "--provider-json", help="offline provider response fixture (Stripe or iyzico list page)"
+    )
     audit.add_argument("--local-json", help="offline local-row fixture")
     audit.add_argument("--format", choices=("text", "json"), default="text")
     return parser
@@ -142,7 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         if args.provider_json:
-            provider = _load_provider_fixture(args.provider_json)
+            provider = _load_provider_fixture(args.provider_json, config)
             local = _load_local_fixture(args.local_json)
         else:
             provider, local = _live_sources(config)
@@ -152,7 +175,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             config.status_map,
             compare_customer_reference=config.database.customer_reference_column is not None,
         )
-    except (ConfigurationError, InputError, ProviderError, DatabaseError, ValueError) as error:
+    except (
+        ConfigurationError,
+        InputError,
+        ProviderError,
+        stripe.ProviderError,
+        DatabaseError,
+        ValueError,
+    ) as error:
         print(f"paydrift: {error}", file=sys.stderr)
         return 2
 

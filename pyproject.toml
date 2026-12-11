@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "paydrift"
 version = "0.1.0"
-description = "Read-only subscription-state reconciliation for iyzico and PostgreSQL"
+description = "Read-only subscription-state reconciliation for Stripe, iyzico and PostgreSQL"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "Mehmet Turac" }]
-keywords = ["iyzico", "subscriptions", "reconciliation", "postgresql", "audit"]
+keywords = ["stripe", "iyzico", "subscriptions", "reconciliation", "postgresql", "audit"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",

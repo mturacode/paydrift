@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "reference": "sub_match",
+      "status": "active",
+      "customer_reference": "cus_match"
+    },
+    {
+      "reference": "sub_canceled_but_billing",
+      "status": "active",
+      "customer_reference": "cus_state"
+    },
+    {
+      "reference": "sub_customer_drift",
+      "status": "trialing",
+      "customer_reference": "cus_local"
+    },
+    {
+      "reference": "sub_local_only",
+      "status": "active",
+      "customer_reference": "cus_local_only"
+    }
+  ]
+}
