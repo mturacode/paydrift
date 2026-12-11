@@ -65,6 +65,26 @@ class DriftConfig:
     local_active_statuses: tuple[str, ...] | None = None
 
 
+SEVERITY_LEVELS = ("low", "medium", "high")
+
+
+@dataclass(frozen=True, slots=True)
+class AlertChannel:
+    """One alert destination. Secrets are environment-variable names only."""
+
+    type: str
+    # Environment-variable names, by role (for example ``webhook_url``).
+    env: Mapping[str, str]
+    # Non-secret settings (for example the SMTP host or the email recipients).
+    options: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class AlertsConfig:
+    min_severity: str = "high"
+    channels: tuple[AlertChannel, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class AppConfig:
     provider: ProviderConfig | StripeProviderConfig
@@ -73,6 +93,7 @@ class AppConfig:
     drift: DriftConfig = DriftConfig()
     plan_map: Mapping[str, str] | None = None
     plan_prices: Mapping[str, Money] | None = None
+    alerts: AlertsConfig = AlertsConfig()
 
 
 def _mapping(value: object, label: str) -> Mapping[str, object]:
@@ -164,7 +185,11 @@ def load_config(path: str | Path) -> AppConfig:
         raise ConfigurationError("Configuration file is not valid YAML.") from None
 
     root = _mapping(raw, "Configuration")
-    _only_keys(root, {"provider", "database", "status_map", "drift", "plans"}, "configuration")
+    _only_keys(
+        root,
+        {"provider", "database", "status_map", "drift", "plans", "alerts"},
+        "configuration",
+    )
 
     provider = _load_provider(_mapping(root.get("provider"), "provider"))
 
@@ -240,6 +265,7 @@ def load_config(path: str | Path) -> AppConfig:
         drift=drift,
         plan_map=plan_map,
         plan_prices=plan_prices,
+        alerts=_load_alerts(root.get("alerts")),
     )
 
 
@@ -291,3 +317,92 @@ def _load_plans(value: object) -> tuple[dict[str, str] | None, dict[str, Money] 
                 raise ConfigurationError(f"{label}.monthly_price: {error}") from None
             plan_prices[plan_id.strip()] = Money(minor, currency)
     return plan_map or None, plan_prices or None
+
+
+# Per channel type: required env roles, optional env roles, required and optional options.
+_CHANNEL_SPECS: dict[str, tuple[set[str], set[str], set[str], set[str]]] = {
+    "slack": ({"webhook_url_env"}, set(), set(), set()),
+    "discord": ({"webhook_url_env"}, set(), set(), set()),
+    "ntfy": ({"topic_url_env"}, {"token_env"}, set(), set()),
+    "telegram": ({"bot_token_env", "chat_id_env"}, set(), set(), set()),
+    "email": (
+        set(),
+        {"username_env", "password_env"},
+        {"smtp_host", "from", "to"},
+        {"smtp_port", "starttls"},
+    ),
+}
+
+
+def _load_alerts(value: object) -> AlertsConfig:
+    if value is None:
+        return AlertsConfig()
+    raw = _mapping(value, "alerts")
+    _only_keys(raw, {"min_severity", "channels"}, "alerts")
+    min_severity = raw.get("min_severity", "high")
+    if not isinstance(min_severity, str) or min_severity.strip().lower() not in SEVERITY_LEVELS:
+        raise ConfigurationError("alerts.min_severity must be 'low', 'medium' or 'high'.")
+    channels_raw = raw.get("channels")
+    if not isinstance(channels_raw, list) or not channels_raw:
+        raise ConfigurationError("alerts.channels must be a non-empty list.")
+    channels = tuple(
+        _load_channel(entry, f"alerts.channels[{index}]")
+        for index, entry in enumerate(channels_raw)
+    )
+    return AlertsConfig(min_severity=min_severity.strip().lower(), channels=channels)
+
+
+def _load_channel(value: object, label: str) -> AlertChannel:
+    entry = _mapping(value, label)
+    channel_type = entry.get("type")
+    if not isinstance(channel_type, str) or channel_type.strip().lower() not in _CHANNEL_SPECS:
+        names = ", ".join(sorted(_CHANNEL_SPECS))
+        raise ConfigurationError(f"{label}.type must be one of: {names}.")
+    channel_type = channel_type.strip().lower()
+    required_env, optional_env, required_options, optional_options = _CHANNEL_SPECS[channel_type]
+    _only_keys(
+        entry,
+        {"type"} | required_env | optional_env | required_options | optional_options,
+        label,
+    )
+    env: dict[str, str] = {}
+    for key in sorted(required_env | optional_env):
+        if key in entry or key in required_env:
+            env[key.removesuffix("_env")] = _environment_name(
+                _required_string(entry, key, label), f"{label}.{key}"
+            )
+    options: dict[str, object] = {}
+    if channel_type == "email":
+        options["smtp_host"] = _required_string(entry, "smtp_host", label)
+        options["from"] = _email_address(_required_string(entry, "from", label), f"{label}.from")
+        recipients = entry.get("to")
+        if isinstance(recipients, str):
+            recipients = [recipients]
+        if not isinstance(recipients, list) or not recipients:
+            raise ConfigurationError(f"{label}.to must be an address or a list of addresses.")
+        options["to"] = tuple(_email_address(item, f"{label}.to") for item in recipients)
+        port = entry.get("smtp_port", 587)
+        if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
+            raise ConfigurationError(f"{label}.smtp_port must be a port number.")
+        options["smtp_port"] = port
+        starttls = entry.get("starttls", True)
+        if not isinstance(starttls, bool):
+            raise ConfigurationError(f"{label}.starttls must be true or false.")
+        options["starttls"] = starttls
+        if ("username" in env) != ("password" in env):
+            raise ConfigurationError(
+                f"{label} needs both username_env and password_env, or neither."
+            )
+    return AlertChannel(type=channel_type, env=env, options=options)
+
+
+def _email_address(value: object, label: str) -> str:
+    if (
+        not isinstance(value, str)
+        or value.count("@") != 1
+        or any(char.isspace() or char in "<>,;" for char in value)
+        or value.startswith("@")
+        or value.endswith("@")
+    ):
+        raise ConfigurationError(f"{label} must be a plain email address.")
+    return value

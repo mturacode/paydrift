@@ -49,7 +49,16 @@ paydrift audit \
   --local-json examples/local-stripe-subscriptions.json
 ```
 
-The checked-in examples are synthetic and require no credentials or database. The iyzico sample has four findings and the Stripe sample shows all seven checks, so these commands exit with code `1` (drift found); a clean audit exits `0`, while configuration, I/O or privilege errors exit `2`.
+The checked-in examples are synthetic and require no credentials or database. The iyzico sample has four findings and the Stripe sample shows all seven checks, so these commands exit with code `1`.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No findings at or above `--fail-on` (default `low`, so any finding counts). |
+| `1` | Drift found. |
+| `2` | Configuration, input, privilege or database error. |
+| `3` | The audit ran, but at least one alert could not be delivered. |
+
+`--fail-on high` is useful in CI or cron when only money findings should fail the job.
 
 To feed the report to another tool, choose `--format json`, or keep the text output and add `--json-out report.json`. The JSON layout is versioned and described in [docs/report-schema.md](docs/report-schema.md).
 
@@ -174,6 +183,61 @@ drift:
   entitled_statuses: [active, trialing, past_due]
   local_active_statuses: [active, trialing, past_due, grace]
 ```
+
+## Outputs: HTML, metrics and alerts
+
+```bash
+paydrift audit --config paydrift.yaml \
+  --html-out report.html \
+  --metrics-out /var/lib/node_exporter/textfile/paydrift.prom \
+  --send-alerts
+```
+
+- `--html-out` writes one self-contained page: no scripts, nothing loaded from the network, every value escaped.
+- `--metrics-out` writes a Prometheus textfile-collector file atomically: `paydrift_last_run_success`, `paydrift_last_run_timestamp_seconds`, `paydrift_subscriptions`, `paydrift_findings{code,severity}` and `paydrift_monthly_money_at_risk{currency}`. A failed run still writes `paydrift_last_run_success 0`, so you can alert on a stalled audit too.
+- `--send-alerts` sends one short message per channel when findings reach `alerts.min_severity`. `--dry-run-alerts` shows what would be sent and which environment variables are missing, and sends nothing.
+
+Alerts carry finding codes, subscription references and amounts, never customer details. Webhook URLs and tokens are secrets, so YAML holds only the names of the environment variables that contain them, and error messages never repeat them:
+
+```yaml
+alerts:
+  min_severity: high            # high, medium or low
+  channels:
+    - type: slack
+      webhook_url_env: PAYDRIFT_SLACK_WEBHOOK
+    - type: discord
+      webhook_url_env: PAYDRIFT_DISCORD_WEBHOOK
+    - type: ntfy
+      topic_url_env: PAYDRIFT_NTFY_URL       # e.g. https://ntfy.sh/your-topic
+      token_env: PAYDRIFT_NTFY_TOKEN         # optional
+    - type: telegram
+      bot_token_env: PAYDRIFT_TELEGRAM_TOKEN
+      chat_id_env: PAYDRIFT_TELEGRAM_CHAT
+    - type: email
+      smtp_host: smtp.example.com
+      smtp_port: 587                         # default 587, STARTTLS on by default
+      from: paydrift@example.com
+      to: [ops@example.com]
+      username_env: PAYDRIFT_SMTP_USER       # optional, together with password_env
+      password_env: PAYDRIFT_SMTP_PASSWORD
+```
+
+Webhook and topic URLs must use `https://`, and redirects are not followed.
+
+## Docker
+
+```bash
+docker build -t paydrift .
+docker run --rm \
+  -v "$PWD/paydrift.yaml:/config/paydrift.yaml:ro" \
+  -v paydrift-data:/data \
+  -e STRIPE_RESTRICTED_KEY -e PAYDRIFT_DATABASE_URL -e PAYDRIFT_SLACK_WEBHOOK \
+  -e PAYDRIFT_INTERVAL_SECONDS=3600 \
+  paydrift audit --config /config/paydrift.yaml \
+    --html-out /data/report.html --metrics-out /data/paydrift.prom --send-alerts
+```
+
+The image runs as an unprivileged user (uid 10001) with `/data` as its working directory. Without `PAYDRIFT_INTERVAL_SECONDS` it runs once and exits with the audit's code. With an interval of 60 seconds or more it audits on that schedule, logs each run's result and keeps going until it is stopped. The synthetic examples are inside the image at `/opt/paydrift/examples`.
 
 ## Signed run records
 

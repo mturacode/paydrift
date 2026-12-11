@@ -195,3 +195,65 @@ def test_load_config_requires_include_refunds_to_be_a_boolean(tmp_path):
     text = STRIPE_CONFIG.replace("  mode: test\n", "  mode: test\n  include_refunds: yes please\n")
     with pytest.raises(ConfigurationError, match="include_refunds"):
         load_config(_write(tmp_path, text))
+
+
+ALERTS = textwrap.dedent(
+    """\
+    alerts:
+      min_severity: medium
+      channels:
+        - type: slack
+          webhook_url_env: PAYDRIFT_SLACK_WEBHOOK
+        - type: ntfy
+          topic_url_env: PAYDRIFT_NTFY_URL
+        - type: telegram
+          bot_token_env: PAYDRIFT_TELEGRAM_TOKEN
+          chat_id_env: PAYDRIFT_TELEGRAM_CHAT
+        - type: email
+          smtp_host: smtp.example.invalid
+          from: paydrift@example.invalid
+          to: ops@example.invalid
+          username_env: PAYDRIFT_SMTP_USER
+          password_env: PAYDRIFT_SMTP_PASSWORD
+    """
+)
+
+
+def test_load_config_reads_alert_channels_with_env_names_only(tmp_path):
+    config = load_config(_write(tmp_path, STRIPE_CONFIG + ALERTS))
+
+    assert config.alerts.min_severity == "medium"
+    slack, ntfy, telegram, email = config.alerts.channels
+    assert slack.env == {"webhook_url": "PAYDRIFT_SLACK_WEBHOOK"}
+    assert ntfy.env == {"topic_url": "PAYDRIFT_NTFY_URL"}
+    assert telegram.env == {
+        "bot_token": "PAYDRIFT_TELEGRAM_TOKEN",
+        "chat_id": "PAYDRIFT_TELEGRAM_CHAT",
+    }
+    assert email.options["to"] == ("ops@example.invalid",)
+    assert email.options["smtp_port"] == 587
+    assert email.options["starttls"] is True
+    assert email.env == {"username": "PAYDRIFT_SMTP_USER", "password": "PAYDRIFT_SMTP_PASSWORD"}
+
+
+@pytest.mark.parametrize(
+    ("alerts", "message"),
+    [
+        ("alerts:\n  channels: []\n", "non-empty list"),
+        ("alerts:\n  min_severity: urgent\n  channels: [{type: slack, webhook_url_env: X}]\n",
+         "min_severity"),
+        ("alerts:\n  channels: [{type: pager, webhook_url_env: X}]\n", "type must be one of"),
+        ("alerts:\n  channels: [{type: slack}]\n", "webhook_url_env"),
+        ("alerts:\n  channels: [{type: slack, webhook_url_env: 'https://hooks.slack.com/x'}]\n",
+         "environment-variable name"),
+        ("alerts:\n  channels: [{type: slack, webhook_url: 'https://hooks.slack.com/x'}]\n",
+         "webhook_url"),
+        ("alerts:\n  channels: [{type: email, smtp_host: h, from: a@b.c, to: 'x y'}]\n",
+         "email address"),
+        ("alerts:\n  channels: [{type: email, smtp_host: h, from: a@b.c, to: c@d.e, "
+         "username_env: U}]\n", "both username_env and password_env"),
+    ],
+)  # fmt: skip
+def test_load_config_rejects_bad_alert_sections(tmp_path, alerts, message):
+    with pytest.raises(ConfigurationError, match=message):
+        load_config(_write(tmp_path, STRIPE_CONFIG + alerts))

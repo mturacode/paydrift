@@ -29,3 +29,22 @@ jobs:
         run: ruff check .
       - name: Check formatting
         run: ruff format --check .
+
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --tag paydrift:ci .
+      - name: Runs as a non-root user
+        run: test "$(docker run --rm --entrypoint id paydrift:ci -u)" = "10001"
+      - name: Offline example finds drift (exit 1)
+        run: |
+          set +e
+          docker run --rm paydrift:ci audit \
+            --config /opt/paydrift/examples/paydrift.stripe.example.yaml \
+            --provider-json /opt/paydrift/examples/stripe-subscriptions.json \
+            --local-json /opt/paydrift/examples/local-stripe-subscriptions.json
+          status=$?
+          set -e
+          test "$status" -eq 1

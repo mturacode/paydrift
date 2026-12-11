@@ -9,13 +9,20 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from paydrift import records, stripe
+from paydrift import alerts, metrics, records, stripe
 from paydrift.config import AppConfig, ConfigurationError, StripeProviderConfig, load_config
 from paydrift.domain import AuditResult, LocalSubscription, ProviderSubscription
+from paydrift.html_report import render_html
 from paydrift.iyzico import IyzicoClient, ProviderError, parse_subscription_response
 from paydrift.postgres import DatabaseError, fetch_local_subscriptions
 from paydrift.reconcile import DriftPolicy, reconcile
 from paydrift.report import build_report, format_text
+
+EXIT_CLEAN = 0
+EXIT_DRIFT = 1
+EXIT_ERROR = 2
+EXIT_ALERT_FAILED = 3
+_SEVERITY_ORDER = ("low", "medium", "high")
 
 
 class InputError(ValueError):
@@ -171,6 +178,25 @@ def _parser() -> argparse.ArgumentParser:
         "--record-file", help="append a signed, hash-chained run record to this JSON Lines file"
     )
     audit.add_argument("--signing-key", help="Ed25519 private key (PEM) used for --record-file")
+    audit.add_argument("--html-out", help="also write a self-contained HTML report to this file")
+    audit.add_argument(
+        "--metrics-out", help="write Prometheus textfile-collector metrics to this file"
+    )
+    audit.add_argument(
+        "--fail-on",
+        choices=_SEVERITY_ORDER,
+        default="low",
+        help="exit 1 only for findings at or above this severity (default: low, any finding)",
+    )
+    alert_mode = audit.add_mutually_exclusive_group()
+    alert_mode.add_argument(
+        "--send-alerts", action="store_true", help="send the alerts configured under alerts:"
+    )
+    alert_mode.add_argument(
+        "--dry-run-alerts",
+        action="store_true",
+        help="show which alerts would be sent, without sending anything",
+    )
 
     keygen = commands.add_parser("keygen", help="create an Ed25519 key pair for run records")
     keygen.add_argument("--private-key", required=True, help="where to write the private key")
@@ -196,9 +222,12 @@ def _audit(args: argparse.Namespace) -> int:
         )
         return 2
 
+    report = None
     try:
         signing_key = records.load_private_key(Path(args.signing_key)) if args.signing_key else None
         config = load_config(args.config)
+        if (args.send_alerts or args.dry_run_alerts) and not config.alerts.channels:
+            raise InputError("--send-alerts needs an alerts: section with channels in the config.")
         if args.provider_json:
             provider = _load_provider_fixture(args.provider_json, config)
             local = _load_local_fixture(args.local_json)
@@ -211,6 +240,8 @@ def _audit(args: argparse.Namespace) -> int:
         report_json = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False)
         if args.json_out:
             _write_text(args.json_out, report_json + "\n")
+        if args.html_out:
+            _write_text(args.html_out, render_html(report))
         if signing_key is not None:
             records.append_record(Path(args.record_file), report, signing_key)
     except (
@@ -223,10 +254,47 @@ def _audit(args: argparse.Namespace) -> int:
         ValueError,
     ) as error:
         print(f"paydrift: {error}", file=sys.stderr)
-        return 2
+        _write_metrics(args.metrics_out, None)
+        return EXIT_ERROR
 
     print(report_json if args.format == "json" else format_text(report))
-    return 0 if result.clean else 1
+    if not _write_metrics(args.metrics_out, report):
+        return EXIT_ERROR
+
+    exit_code = EXIT_DRIFT if _has_findings_at(report, args.fail_on) else EXIT_CLEAN
+    if args.send_alerts or args.dry_run_alerts:
+        outcomes = alerts.send_alerts(report, config.alerts, dry_run=args.dry_run_alerts)
+        if not outcomes:
+            print(
+                f"paydrift: no findings at or above {config.alerts.min_severity}; "
+                "no alerts needed.",
+                file=sys.stderr,
+            )
+        for outcome in outcomes:
+            print(f"paydrift: alert via {outcome.channel}: {outcome.detail}", file=sys.stderr)
+        if args.send_alerts and any(not outcome.delivered for outcome in outcomes):
+            return EXIT_ALERT_FAILED
+    return exit_code
+
+
+def _has_findings_at(report: dict, threshold: str) -> bool:
+    floor = _SEVERITY_ORDER.index(threshold)
+    return any(
+        _SEVERITY_ORDER.index(finding["severity"]) >= floor for finding in report["findings"]
+    )
+
+
+def _write_metrics(path: str | None, report: dict | None) -> bool:
+    if not path:
+        return True
+    try:
+        metrics.write_metrics(
+            Path(path), metrics.render_metrics(report, success=report is not None)
+        )
+    except OSError as error:
+        print(f"paydrift: could not write metrics to {path}: {error.strerror}", file=sys.stderr)
+        return False
+    return True
 
 
 def _keygen(args: argparse.Namespace) -> int:
