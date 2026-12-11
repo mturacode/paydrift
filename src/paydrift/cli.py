@@ -171,7 +171,10 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument(
         "--provider-json", help="offline provider response fixture (Stripe or iyzico list page)"
     )
-    audit.add_argument("--local-json", help="offline local-row fixture")
+    audit.add_argument(
+        "--local-json",
+        help="offline local-row fixture; without it, --provider-json is compared with PostgreSQL",
+    )
     audit.add_argument("--format", choices=("text", "json"), default="text")
     audit.add_argument("--json-out", help="also write the JSON report to this file")
     audit.add_argument(
@@ -210,9 +213,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _audit(args: argparse.Namespace) -> int:
-    if bool(args.provider_json) != bool(args.local_json):
+    if args.local_json and not args.provider_json:
         print(
-            "paydrift: --provider-json and --local-json must be provided together.",
+            "paydrift: --local-json needs --provider-json; a live provider read with offline "
+            "local rows is not supported.",
             file=sys.stderr,
         )
         return 2
@@ -228,10 +232,16 @@ def _audit(args: argparse.Namespace) -> int:
         config = load_config(args.config)
         if (args.send_alerts or args.dry_run_alerts) and not config.alerts.channels:
             raise InputError("--send-alerts needs an alerts: section with channels in the config.")
-        if args.provider_json:
+        if args.provider_json and args.local_json:
             provider = _load_provider_fixture(args.provider_json, config)
             local = _load_local_fixture(args.local_json)
             source = "fixture"
+        elif args.provider_json:
+            # A provider export compared with the live database: useful for demos and for
+            # teams that cannot give PayDrift a provider key.
+            provider = _load_provider_fixture(args.provider_json, config)
+            local = fetch_local_subscriptions(config.database)
+            source = "mixed"
         else:
             provider, local = _live_sources(config)
             source = "live"

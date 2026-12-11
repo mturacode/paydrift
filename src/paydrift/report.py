@@ -31,8 +31,8 @@ def build_report(
     generated_at: str | None = None,
 ) -> dict[str, Any]:
     """Build the JSON report. Its shape is documented in docs/report-schema.md."""
-    if source not in {"live", "fixture"}:
-        raise ValueError("source must be 'live' or 'fixture'.")
+    if source not in {"live", "fixture", "mixed"}:
+        raise ValueError("source must be 'live', 'fixture' or 'mixed'.")
     return {
         "schema_version": SCHEMA_VERSION,
         "tool": {"name": "paydrift", "version": __version__},

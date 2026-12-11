@@ -42,7 +42,7 @@
 | `schema_version` | integer | `1` for this layout. |
 | `tool` | object | `name` and `version` of the PayDrift build that wrote the report. |
 | `generated_at` | string | UTC time, ISO 8601 with `Z`. |
-| `source` | string | `live` (provider API and PostgreSQL) or `fixture` (offline files). |
+| `source` | string | `live` (provider API and PostgreSQL), `fixture` (offline files) or `mixed` (a provider export compared with PostgreSQL). |
 | `provider` | object | `type` (`stripe` or `iyzico`) plus `mode` (Stripe) or `environment` (iyzico). |
 | `drift_checks` | array of strings | The seven drift checks this version runs. |
 | `provider_count`, `local_count` | integer | Rows read from each side. |
