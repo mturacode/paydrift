@@ -3,7 +3,6 @@ from __future__ import annotations
 from paydrift.domain import LocalSubscription, ProviderSubscription
 from paydrift.reconcile import reconcile
 
-
 STATUS_MAP = {
     "ACTIVE": "active",
     "UNPAID": "past_due",
@@ -47,7 +46,9 @@ def test_reconcile_reports_drift_without_guessing_or_repairing():
         "sub-duplicate",
     }
     assert all(finding.recommendation for finding in result.findings)
-    assert all("write" in finding.recommendation.lower() for finding in result.findings)
+    assert all(
+        "no data is written" in finding.recommendation.lower() for finding in result.findings
+    )
 
 
 def test_reconcile_normalizes_local_status_and_detects_customer_reference_mismatch():
@@ -66,6 +67,18 @@ def test_reconcile_clean_pair_has_no_findings():
         [ProviderSubscription("sub-1", "ACTIVE", "customer-1")],
         [LocalSubscription("sub-1", "active", "customer-1")],
         STATUS_MAP,
+    )
+
+    assert result.clean is True
+    assert result.findings == ()
+
+
+def test_reconcile_does_not_compare_unmapped_optional_customer_reference():
+    result = reconcile(
+        [ProviderSubscription("sub-1", "ACTIVE", "provider-customer")],
+        [LocalSubscription("sub-1", "active")],
+        STATUS_MAP,
+        compare_customer_reference=False,
     )
 
     assert result.clean is True
