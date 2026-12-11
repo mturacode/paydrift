@@ -8,22 +8,26 @@
         "subscriptionStatus": "ACTIVE",
         "customerReferenceCode": "customer-match",
         "customerEmail": "private@example.invalid",
-        "customerGsmNumber": "+905550000001"
+        "customerGsmNumber": "+905550000001",
+        "pricingPlanReferenceCode": "plan-pro-monthly"
       },
       {
         "referenceCode": "sub-state-drift",
         "subscriptionStatus": "ACTIVE",
-        "customerReferenceCode": "customer-state"
+        "customerReferenceCode": "customer-state",
+        "pricingPlanReferenceCode": "plan-pro-monthly"
       },
       {
         "referenceCode": "sub-provider-only",
         "subscriptionStatus": "UNPAID",
-        "customerReferenceCode": "customer-provider-only"
+        "customerReferenceCode": "customer-provider-only",
+        "pricingPlanReferenceCode": "plan-pro-monthly"
       },
       {
         "referenceCode": "sub-customer-drift",
         "subscriptionStatus": "ACTIVE",
-        "customerReferenceCode": "customer-provider"
+        "customerReferenceCode": "customer-provider",
+        "pricingPlanReferenceCode": "plan-pro-monthly"
       }
     ]
   }

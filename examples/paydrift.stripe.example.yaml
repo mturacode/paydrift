@@ -2,6 +2,7 @@ provider:
   type: stripe
   mode: test                    # choose live only deliberately; must match the key prefix
   api_key_env: STRIPE_RESTRICTED_KEY
+  include_refunds: true         # also reads latest_invoice.charge; needs Invoices + Charges read
 
 database:
   dsn_env: PAYDRIFT_DATABASE_URL
@@ -11,6 +12,7 @@ database:
     reference: stripe_subscription_id
     status: status
     customer_reference: stripe_customer_id
+    plan: plan                  # optional; turns on the plan_mismatch check
 
 status_map:
   active: active
@@ -21,3 +23,19 @@ status_map:
   incomplete: incomplete
   incomplete_expired: expired
   canceled: canceled
+
+# Optional: what each provider status means. These are the Stripe defaults.
+# drift:
+#   billing_statuses: [active, past_due]
+#   entitled_statuses: [active, trialing, past_due]
+#   local_active_statuses: [active, trialing, past_due]
+
+# Optional: map provider price ids to your plan names (for plan_mismatch) and give a
+# monthly price when the provider response has none (for money at risk).
+plans:
+  price_pro_monthly:
+    local: pro
+  price_basic_monthly:
+    local: basic
+  price_team_yearly:
+    local: team

@@ -5,6 +5,7 @@ import textwrap
 import pytest
 
 from paydrift.config import ConfigurationError, StripeProviderConfig, load_config
+from paydrift.money import Money
 
 VALID_CONFIG = textwrap.dedent(
     """\
@@ -123,3 +124,74 @@ def test_load_config_rejects_unknown_provider_type(tmp_path):
 
     with pytest.raises(ConfigurationError, match="provider.type"):
         load_config(config_path)
+
+
+def _write(tmp_path, text: str):
+    path = tmp_path / "config.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_load_config_reads_plan_column_drift_overrides_and_plans(tmp_path):
+    text = STRIPE_CONFIG.replace(
+        "  mode: test\n", "  mode: test\n  include_refunds: true\n"
+    ) + textwrap.dedent(
+        """\
+            drift:
+              billing_statuses: [active]
+              local_active_statuses: [active, grace]
+            plans:
+              price_pro:
+                local: pro
+                monthly_price: "19.90"
+                currency: usd
+              price_jpy:
+                monthly_price: 500
+                currency: JPY
+            """
+    )
+    text = text.replace("    status: state\n", "    status: state\n    plan: plan_name\n", 1)
+
+    config = load_config(_write(tmp_path, text))
+
+    assert config.provider.include_refunds is True
+    assert config.database.plan_column == "plan_name"
+    assert config.drift.billing_statuses == ("active",)
+    assert config.drift.entitled_statuses is None
+    assert config.drift.local_active_statuses == ("active", "grace")
+    assert config.plan_map == {"price_pro": "pro"}
+    assert config.plan_prices == {
+        "price_pro": Money(1990, "USD"),
+        "price_jpy": Money(500, "JPY"),
+    }
+
+
+def test_load_config_keeps_defaults_without_drift_or_plans(tmp_path):
+    config = load_config(_write(tmp_path, STRIPE_CONFIG))
+    assert config.provider.include_refunds is False
+    assert config.database.plan_column is None
+    assert config.drift.billing_statuses is None
+    assert config.plan_map is None
+    assert config.plan_prices is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ("plans:\n  price_pro:\n    monthly_price: '19.90'\n", "currency"),
+        ("plans:\n  price_pro:\n    currency: USD\n", "monthly_price"),
+        ("plans:\n  price_pro:\n    monthly_price: '19.999'\n    currency: USD\n", "decimal"),
+        ("plans:\n  price_pro:\n    monthly_price: '1'\n    currency: DOLLARS\n", "currency"),
+        ("drift:\n  billing_statuses: active\n", "billing_statuses"),
+        ("drift:\n  surprise: [x]\n", "surprise"),
+    ],
+)
+def test_load_config_rejects_bad_drift_and_plan_sections(tmp_path, extra, message):
+    with pytest.raises(ConfigurationError, match=message):
+        load_config(_write(tmp_path, STRIPE_CONFIG + extra))
+
+
+def test_load_config_requires_include_refunds_to_be_a_boolean(tmp_path):
+    text = STRIPE_CONFIG.replace("  mode: test\n", "  mode: test\n  include_refunds: yes please\n")
+    with pytest.raises(ConfigurationError, match="include_refunds"):
+        load_config(_write(tmp_path, text))

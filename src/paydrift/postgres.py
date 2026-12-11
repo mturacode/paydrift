@@ -60,15 +60,23 @@ def _quoted_identifier(value: str) -> str:
 
 
 def build_select_query(config: DatabaseConfig) -> str:
-    """Build a quoted SELECT using only validated schema identifiers."""
+    """Build a quoted SELECT using only validated schema identifiers.
+
+    The query always returns four columns, in this order: reference, status,
+    customer_reference and plan. Unmapped optional columns come back as NULL.
+    """
     selected = [
         f'{_quoted_identifier(config.reference_column)} AS "reference"',
         f'{_quoted_identifier(config.status_column)} AS "status"',
     ]
-    if config.customer_reference_column is not None:
-        selected.append(
-            f'{_quoted_identifier(config.customer_reference_column)} AS "customer_reference"'
-        )
+    for column, alias in (
+        (config.customer_reference_column, "customer_reference"),
+        (config.plan_column, "plan"),
+    ):
+        if column is not None:
+            selected.append(f'{_quoted_identifier(column)} AS "{alias}"')
+        else:
+            selected.append(f'NULL AS "{alias}"')
     table = f"{_quoted_identifier(config.schema)}.{_quoted_identifier(config.table)}"
     return f"SELECT {', '.join(selected)} FROM {table}"
 
@@ -148,21 +156,24 @@ def fetch_local_subscriptions(
 
     subscriptions: list[LocalSubscription] = []
     for row in rows:
-        if not isinstance(row, (tuple, list)) or len(row) not in {2, 3}:
+        if not isinstance(row, (tuple, list)) or len(row) != 4:
             raise DatabaseError("PostgreSQL returned a row with an unexpected shape.")
-        reference, status = row[0], row[1]
-        customer_reference = row[2] if len(row) == 3 else None
+        reference, status, customer_reference, plan = row
         if reference is None or status is None:
             raise DatabaseError("PostgreSQL returned a row without a reference or status.")
-        if customer_reference is not None and not isinstance(customer_reference, str):
-            customer_reference = str(customer_reference)
         subscriptions.append(
             LocalSubscription(
                 reference=str(reference).strip(),
                 status=str(status).strip(),
-                customer_reference=(
-                    customer_reference.strip() if customer_reference is not None else None
-                ),
+                customer_reference=_optional_text(customer_reference),
+                plan_reference=_optional_text(plan),
             )
         )
     return subscriptions
+
+
+def _optional_text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None

@@ -1,24 +1,11 @@
 {
   "items": [
-    {
-      "reference": "sub_match",
-      "status": "active",
-      "customer_reference": "cus_match"
-    },
-    {
-      "reference": "sub_canceled_but_billing",
-      "status": "active",
-      "customer_reference": "cus_state"
-    },
-    {
-      "reference": "sub_customer_drift",
-      "status": "trialing",
-      "customer_reference": "cus_local"
-    },
-    {
-      "reference": "sub_local_only",
-      "status": "active",
-      "customer_reference": "cus_local_only"
-    }
+    {"reference": "sub_match", "status": "active", "customer_reference": "cus_match", "plan": "pro"},
+    {"reference": "sub_canceled_but_billing", "status": "canceled", "customer_reference": "cus_state", "plan": "pro"},
+    {"reference": "sub_refunded_but_active", "status": "active", "customer_reference": "cus_refund", "plan": "basic"},
+    {"reference": "sub_unpaid_but_active", "status": "active", "customer_reference": "cus_unpaid", "plan": "pro"},
+    {"reference": "sub_plan_mismatch", "status": "active", "customer_reference": "cus_plan", "plan": "pro"},
+    {"reference": "sub_customer_drift", "status": "trialing", "customer_reference": "cus_local", "plan": "pro"},
+    {"reference": "sub_missing_in_provider", "status": "active", "customer_reference": "cus_local_only", "plan": "basic"}
   ]
 }

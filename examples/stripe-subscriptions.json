@@ -8,25 +8,50 @@
       "object": "subscription",
       "status": "active",
       "customer": "cus_match",
-      "items": {"object": "list", "data": [{"price": {"unit_amount": 1900, "currency": "usd"}}]}
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_pro_monthly", "unit_amount": 1900, "currency": "usd", "recurring": {"interval": "month", "interval_count": 1}}}]}
     },
     {
       "id": "sub_canceled_but_billing",
       "object": "subscription",
-      "status": "canceled",
-      "customer": "cus_state"
+      "status": "active",
+      "customer": "cus_state",
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_pro_monthly", "unit_amount": 1900, "currency": "usd", "recurring": {"interval": "month", "interval_count": 1}}}]}
+    },
+    {
+      "id": "sub_refunded_but_active",
+      "object": "subscription",
+      "status": "active",
+      "customer": "cus_refund",
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_basic_monthly", "unit_amount": 900, "currency": "usd", "recurring": {"interval": "month", "interval_count": 1}}}]},
+      "latest_invoice": {"id": "in_refunded", "object": "invoice", "charge": {"id": "ch_refunded", "object": "charge", "refunded": true, "billing_details": {"email": "private@example.invalid"}}}
+    },
+    {
+      "id": "sub_unpaid_but_active",
+      "object": "subscription",
+      "status": "unpaid",
+      "customer": "cus_unpaid",
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_pro_monthly", "unit_amount": 1900, "currency": "usd", "recurring": {"interval": "month", "interval_count": 1}}}]}
+    },
+    {
+      "id": "sub_plan_mismatch",
+      "object": "subscription",
+      "status": "active",
+      "customer": "cus_plan",
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_team_yearly", "unit_amount": 49000, "currency": "usd", "recurring": {"interval": "year", "interval_count": 1}}}]}
     },
     {
       "id": "sub_provider_only",
       "object": "subscription",
       "status": "past_due",
-      "customer": {"id": "cus_provider_only", "object": "customer", "email": "private@example.invalid"}
+      "customer": {"id": "cus_provider_only", "object": "customer", "email": "private@example.invalid"},
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_basic_monthly", "unit_amount": 900, "currency": "usd", "recurring": {"interval": "month", "interval_count": 1}}}]}
     },
     {
       "id": "sub_customer_drift",
       "object": "subscription",
       "status": "trialing",
-      "customer": "cus_provider"
+      "customer": "cus_provider",
+      "items": {"object": "list", "data": [{"quantity": 1, "price": {"id": "price_pro_monthly", "unit_amount": 1900, "currency": "usd", "recurring": {"interval": "month", "interval_count": 1}}}]}
     }
   ]
 }

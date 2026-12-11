@@ -162,3 +162,114 @@ def test_list_rejects_empty_page_that_claims_more():
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(ProviderError, match="empty page"):
             StripeClient(api_key=TEST_KEY, mode="test", client=client).list_subscriptions()
+
+
+def priced(
+    sub_id: str, *items: dict, latest_invoice: object = None, status: str = "active"
+) -> dict:
+    payload = subscription(sub_id, status)
+    payload["items"] = {"object": "list", "data": list(items)}
+    if latest_invoice is not None:
+        payload["latest_invoice"] = latest_invoice
+    return payload
+
+
+def item(price_id: str, amount: int, interval: str, count: int = 1, quantity: int = 1) -> dict:
+    return {
+        "quantity": quantity,
+        "price": {
+            "id": price_id,
+            "unit_amount": amount,
+            "currency": "usd",
+            "recurring": {"interval": interval, "interval_count": count},
+        },
+    }
+
+
+def test_parse_reads_plan_and_normalizes_every_item_to_a_monthly_amount():
+    subscriptions, _ = parse_subscription_list(
+        page(
+            [
+                priced("sub_month", item("price_pro", 1900, "month")),
+                priced("sub_year", item("price_team", 49000, "year")),
+                priced("sub_quarter", item("price_q", 3000, "month", count=3)),
+                priced("sub_seats", item("price_seat", 500, "month", quantity=4)),
+                priced("sub_two", item("price_b", 900, "month"), item("price_a", 100, "month")),
+            ],
+            has_more=False,
+        )
+    )
+
+    by_ref = {sub.reference: sub for sub in subscriptions}
+    assert by_ref["sub_month"].plan_reference == "price_pro"
+    assert by_ref["sub_month"].monthly_amount.amount_minor == 1900
+    assert by_ref["sub_year"].monthly_amount.amount_minor == 4083
+    assert by_ref["sub_quarter"].monthly_amount.amount_minor == 1000
+    assert by_ref["sub_seats"].monthly_amount.amount_minor == 2000
+    assert by_ref["sub_two"].plan_reference == "price_a+price_b"
+    assert by_ref["sub_two"].monthly_amount.amount_minor == 1000
+    assert by_ref["sub_two"].monthly_amount.currency == "USD"
+
+
+def test_parse_leaves_amount_unknown_for_metered_or_mixed_currency_prices():
+    metered = {"price": {"id": "price_metered", "unit_amount": None, "currency": "usd"}}
+    euro = item("price_eur", 1000, "month")
+    euro["price"]["currency"] = "eur"
+    subscriptions, _ = parse_subscription_list(
+        page(
+            [
+                priced("sub_metered", metered),
+                priced("sub_mixed", item("price_usd", 1000, "month"), euro),
+            ],
+            has_more=False,
+        )
+    )
+
+    assert [sub.monthly_amount for sub in subscriptions] == [None, None]
+    assert subscriptions[0].plan_reference == "price_metered"
+
+
+def test_parse_reads_refund_flag_only_when_the_charge_is_expanded():
+    subscriptions, _ = parse_subscription_list(
+        page(
+            [
+                priced("sub_refunded", latest_invoice={"charge": {"refunded": True}}),
+                priced("sub_paid", latest_invoice={"charge": {"refunded": False}}),
+                priced("sub_unexpanded", latest_invoice="in_123"),
+                priced("sub_none"),
+            ],
+            has_more=False,
+        )
+    )
+
+    assert [sub.refunded for sub in subscriptions] == [True, False, None, None]
+
+
+def test_list_pins_api_version_and_expands_charge_only_when_refunds_are_on():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=page([], has_more=False))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        StripeClient(api_key=TEST_KEY, mode="test", client=client).list_subscriptions()
+        StripeClient(
+            api_key=TEST_KEY, mode="test", include_refunds=True, client=client
+        ).list_subscriptions()
+
+    assert all(request.headers["Stripe-Version"] == "2024-06-20" for request in requests)
+    assert "expand[]" not in requests[0].url.params
+    assert requests[1].url.params.get_list("expand[]") == ["data.latest_invoice.charge"]
+    assert all(request.method == "GET" for request in requests)
+
+
+def test_permission_error_names_invoices_and_charges_when_refunds_are_on():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {"message": "permission"}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ProviderError, match="Charges"):
+            StripeClient(
+                api_key=TEST_KEY, mode="test", include_refunds=True, client=client
+            ).list_subscriptions()

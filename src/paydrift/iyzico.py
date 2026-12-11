@@ -55,7 +55,7 @@ def _required_text(record: Mapping[str, object], key: str) -> str:
 
 
 def parse_subscription_response(payload: object) -> tuple[list[ProviderSubscription], int]:
-    """Parse only identifiers and state; discard email, phone, and payment details."""
+    """Parse identifiers, state and plan; discard email, phone, and payment details."""
     if not isinstance(payload, Mapping) or payload.get("status") != "success":
         raise ProviderError("Iyzico response did not report success.")
     data = payload.get("data")
@@ -81,11 +81,15 @@ def parse_subscription_response(payload: object) -> tuple[list[ProviderSubscript
         customer_reference = item.get("customerReferenceCode")
         if customer_reference is not None and not isinstance(customer_reference, str):
             raise ProviderError("Iyzico response contains an invalid customer reference.")
+        plan_reference = item.get("pricingPlanReferenceCode")
+        if plan_reference is not None and not isinstance(plan_reference, str):
+            raise ProviderError("Iyzico response contains an invalid pricing plan reference.")
         subscriptions.append(
             ProviderSubscription(
                 reference=reference,
                 status=status,
                 customer_reference=(customer_reference.strip() if customer_reference else None),
+                plan_reference=(plan_reference.strip() or None) if plan_reference else None,
             )
         )
     return subscriptions, page_count
