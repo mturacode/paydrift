@@ -19,3 +19,10 @@ status_map:
   UPGRADED: upgraded
   CANCELED: canceled
   EXPIRED: expired
+
+# Optional: iyzico list responses carry no price, so give a monthly price per
+# pricing plan to see how much money each finding puts at risk.
+plans:
+  plan-pro-monthly:
+    monthly_price: "199.90"
+    currency: TRY

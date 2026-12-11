@@ -36,8 +36,24 @@ def database_config() -> DatabaseConfig:
 def test_query_selects_only_explicitly_mapped_columns_with_quoted_identifiers():
     assert build_select_query(database_config()) == (
         'SELECT "iyzico_reference" AS "reference", "state" AS "status", '
-        '"iyzico_customer_reference" AS "customer_reference" '
+        '"iyzico_customer_reference" AS "customer_reference", NULL AS "plan" '
         'FROM "billing"."subscriptions"'
+    )
+
+
+def test_query_selects_plan_column_and_nulls_for_unmapped_optional_columns():
+    config = DatabaseConfig(
+        dsn_env="PAYDRIFT_DATABASE_URL",
+        schema="public",
+        table="subscriptions",
+        reference_column="ref",
+        status_column="status",
+        customer_reference_column=None,
+        plan_column="price_id",
+    )
+    assert build_select_query(config) == (
+        'SELECT "ref" AS "reference", "status" AS "status", '
+        'NULL AS "customer_reference", "price_id" AS "plan" FROM "public"."subscriptions"'
     )
 
 
@@ -66,7 +82,7 @@ def fake_database(monkeypatch, events: list[str], privileges: tuple) -> None:
 
         def fetchall(self):
             assert self.statement.startswith("SELECT ")
-            return [("sub-1", "ACTIVE", "customer-1")]
+            return [("sub-1", "ACTIVE", "customer-1", None), ("sub-2", "ACTIVE", None, " pro ")]
 
     class FakeConnection:
         def __enter__(self):
@@ -118,7 +134,10 @@ def test_fetch_uses_read_only_transaction_and_returns_mapped_rows(monkeypatch):
         environ={"PAYDRIFT_DATABASE_URL": "postgresql://offline-test"},
     )
 
-    assert rows == [LocalSubscription("sub-1", "ACTIVE", "customer-1")]
+    assert rows == [
+        LocalSubscription("sub-1", "ACTIVE", "customer-1"),
+        LocalSubscription("sub-2", "ACTIVE", None, "pro"),
+    ]
     assert events[0:3] == ["BEGIN", "SET TRANSACTION READ ONLY", "PRIVILEGE CHECK"]
     assert events[3].startswith("SELECT ")
     assert "INSERT " not in " ".join(events).upper()

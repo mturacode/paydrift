@@ -128,3 +128,27 @@ def test_provider_error_does_not_expose_response_body_or_customer_data():
 
     assert private_value not in str(error.value)
     assert "secret details" not in str(error.value)
+
+
+def test_parse_reads_pricing_plan_reference_and_rejects_a_bad_one():
+    payload = {
+        "status": "success",
+        "data": {
+            "pageCount": 1,
+            "items": [
+                {
+                    "referenceCode": "sub-1",
+                    "subscriptionStatus": "ACTIVE",
+                    "pricingPlanReferenceCode": " plan-pro ",
+                },
+                {"referenceCode": "sub-2", "subscriptionStatus": "ACTIVE"},
+            ],
+        },
+    }
+    subscriptions, _ = iyzico.parse_subscription_response(payload)
+    assert [sub.plan_reference for sub in subscriptions] == ["plan-pro", None]
+    assert all(sub.monthly_amount is None for sub in subscriptions)
+
+    payload["data"]["items"][0]["pricingPlanReferenceCode"] = 42
+    with pytest.raises(ProviderError, match="pricing plan"):
+        iyzico.parse_subscription_response(payload)
