@@ -19,9 +19,25 @@ class ConfigurationError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ProviderConfig:
+    """Iyzico provider settings (``provider.type: iyzico``, the default)."""
+
     environment: str
     api_key_env: str
     secret_key_env: str
+    type: str = "iyzico"
+
+
+@dataclass(frozen=True, slots=True)
+class StripeProviderConfig:
+    """Stripe provider settings (``provider.type: stripe``).
+
+    ``mode`` must be named explicitly and must match the key prefix, so a live
+    key is never used by accident.
+    """
+
+    mode: str
+    api_key_env: str
+    type: str = "stripe"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +52,7 @@ class DatabaseConfig:
 
 @dataclass(frozen=True, slots=True)
 class AppConfig:
-    provider: ProviderConfig
+    provider: ProviderConfig | StripeProviderConfig
     database: DatabaseConfig
     status_map: Mapping[str, str]
 
@@ -73,6 +89,45 @@ def _only_keys(mapping: Mapping[str, object], allowed: set[str], label: str) -> 
         raise ConfigurationError(f"Unexpected key(s) in {label}: {names}.")
 
 
+def _load_provider(provider_raw: Mapping[str, object]) -> ProviderConfig | StripeProviderConfig:
+    provider_type = provider_raw.get("type", "iyzico")
+    if not isinstance(provider_type, str) or provider_type.strip().lower() not in {
+        "iyzico",
+        "stripe",
+    }:
+        raise ConfigurationError("provider.type must be 'iyzico' or 'stripe'.")
+    provider_type = provider_type.strip().lower()
+
+    if provider_type == "stripe":
+        _only_keys(provider_raw, {"type", "mode", "api_key_env"}, "provider")
+        mode = _required_string(provider_raw, "mode", "provider").lower()
+        if mode not in {"test", "live"}:
+            raise ConfigurationError("provider.mode must be 'test' or 'live' for Stripe.")
+        return StripeProviderConfig(
+            mode=mode,
+            api_key_env=_environment_name(
+                _required_string(provider_raw, "api_key_env", "provider"),
+                "provider.api_key_env",
+            ),
+        )
+
+    _only_keys(provider_raw, {"type", "environment", "api_key_env", "secret_key_env"}, "provider")
+    environment = _required_string(provider_raw, "environment", "provider").lower()
+    if environment not in {"sandbox", "production"}:
+        raise ConfigurationError("provider.environment must be 'sandbox' or 'production'.")
+    return ProviderConfig(
+        environment=environment,
+        api_key_env=_environment_name(
+            _required_string(provider_raw, "api_key_env", "provider"),
+            "provider.api_key_env",
+        ),
+        secret_key_env=_environment_name(
+            _required_string(provider_raw, "secret_key_env", "provider"),
+            "provider.secret_key_env",
+        ),
+    )
+
+
 def load_config(path: str | Path) -> AppConfig:
     """Load and validate a PayDrift YAML configuration.
 
@@ -89,22 +144,7 @@ def load_config(path: str | Path) -> AppConfig:
     root = _mapping(raw, "Configuration")
     _only_keys(root, {"provider", "database", "status_map"}, "configuration")
 
-    provider_raw = _mapping(root.get("provider"), "provider")
-    _only_keys(provider_raw, {"environment", "api_key_env", "secret_key_env"}, "provider")
-    environment = _required_string(provider_raw, "environment", "provider").lower()
-    if environment not in {"sandbox", "production"}:
-        raise ConfigurationError("provider.environment must be 'sandbox' or 'production'.")
-    provider = ProviderConfig(
-        environment=environment,
-        api_key_env=_environment_name(
-            _required_string(provider_raw, "api_key_env", "provider"),
-            "provider.api_key_env",
-        ),
-        secret_key_env=_environment_name(
-            _required_string(provider_raw, "secret_key_env", "provider"),
-            "provider.secret_key_env",
-        ),
-    )
+    provider = _load_provider(_mapping(root.get("provider"), "provider"))
 
     database_raw = _mapping(root.get("database"), "database")
     _only_keys(database_raw, {"dsn_env", "schema", "table", "columns"}, "database")

@@ -1,0 +1,32 @@
+{
+  "object": "list",
+  "url": "/v1/subscriptions",
+  "has_more": false,
+  "data": [
+    {
+      "id": "sub_match",
+      "object": "subscription",
+      "status": "active",
+      "customer": "cus_match",
+      "items": {"object": "list", "data": [{"price": {"unit_amount": 1900, "currency": "usd"}}]}
+    },
+    {
+      "id": "sub_canceled_but_billing",
+      "object": "subscription",
+      "status": "canceled",
+      "customer": "cus_state"
+    },
+    {
+      "id": "sub_provider_only",
+      "object": "subscription",
+      "status": "past_due",
+      "customer": {"id": "cus_provider_only", "object": "customer", "email": "private@example.invalid"}
+    },
+    {
+      "id": "sub_customer_drift",
+      "object": "subscription",
+      "status": "trialing",
+      "customer": "cus_provider"
+    }
+  ]
+}
